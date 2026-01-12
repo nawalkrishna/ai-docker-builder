@@ -4,12 +4,12 @@ import { DockerIntent, DockerService, DockerNetwork, BlockedRequest } from "@/ty
 export function parseDeterministicIntent(prompt: string): DockerIntent | null {
     const p = prompt.toLowerCase();
 
-    
+
     const isNaturalLanguage = p.split(' ').length > 8 ||
         /how|please|should|can|i want|help|help me/i.test(p);
 
     if (isNaturalLanguage) {
-        return null; 
+        return null;
     }
 
     const services: DockerService[] = [];
@@ -20,7 +20,7 @@ export function parseDeterministicIntent(prompt: string): DockerIntent | null {
     const hasPython = /\bpython|fastapi|flask\b/i.test(p);
     const hasPostgres = /\bpostgres|postgresql\b/i.test(p);
     const hasRedis = /\bredis\b/i.test(p);
-    const requestsRoot = /\broot|superuser|run as root\b/i.test(p);
+    const requestsRoot = /\b(run as root|as root|root user|superuser)\b/i.test(p);
 
     if (requestsRoot) {
         blockedRequests.push({
@@ -55,7 +55,7 @@ export function parseDeterministicIntent(prompt: string): DockerIntent | null {
     if (hasPostgres) {
         networks.push({ name: "db_internal", internal: true });
 
-        
+
         const dbPorts = extractPorts(p);
         if (dbPorts && dbPorts.length > 0) {
             blockedRequests.push({
@@ -68,9 +68,9 @@ export function parseDeterministicIntent(prompt: string): DockerIntent | null {
         services.push({
             name: "db",
             image: "postgres:15-alpine",
-            ports: [], 
+            ports: [],
             volumes: ["postgres_data:/var/lib/postgresql/data"],
-            env: { POSTGRES_PASSWORD: "secure_password_please_change" },
+            env: { POSTGRES_PASSWORD: "YOUR_SECURE_PASSWORD_HERE" },
             depends_on: [],
         });
     }

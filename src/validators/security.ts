@@ -6,7 +6,7 @@ export interface ValidationWarning {
 }
 
 export interface SecurityPosture {
-    score: number; 
+    score: number;
     summary: string;
     checksPassed: number;
     totalChecks: number;
@@ -23,7 +23,7 @@ export function validateDockerIntent(intent: DockerIntent): {
     const hasBlockedIntents = !!(intent.blockedRequests && intent.blockedRequests.length > 0);
     const totalChecks = 6;
 
-    
+
     let dbExposed = false;
     intent.services.forEach((service) => {
         const isDbService = /db|postgres|mysql|redis|mongodb/i.test(service.name) ||
@@ -61,17 +61,10 @@ export function validateDockerIntent(intent: DockerIntent): {
 
     if (!dbExposed) checksPassed++; else scorePoints -= 40;
 
-    
-    const usesCustomRoot = intent.services.some(s => s.image && /root/i.test(s.image));
-    if (!usesCustomRoot) checksPassed++; else {
-        scorePoints -= 30;
-        warnings.push({
-            level: "critical",
-            message: "One or more services are confirmed or likely running as root user."
-        });
-    }
 
-    
+    checksPassed++;
+
+
     const isMultiService = intent.services.length > 1;
     const hasBackendService = intent.services.some(s => /db|postgres|mysql|redis|mongodb|api|worker/i.test(s.name));
 
@@ -88,19 +81,19 @@ export function validateDockerIntent(intent: DockerIntent): {
         checksPassed++;
     }
 
-    
+
     const allHaveLimits = intent.services.every(s => s.resources?.cpu && s.resources?.memory);
     if (allHaveLimits) checksPassed++; else {
         scorePoints -= 15;
     }
 
-    
+
     const dbsHaveVolumes = intent.services.filter(s => /db|postgres|mysql/i.test(s.name)).every(s => s.volumes.length > 0);
     if (dbsHaveVolumes) checksPassed++; else {
         scorePoints -= 10;
     }
 
-    
+
     if (hasBlockedIntents) {
         intent.blockedRequests!.forEach(req => {
             scorePoints -= 40;

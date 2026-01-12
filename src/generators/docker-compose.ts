@@ -1,75 +1,5 @@
 import { DockerIntent } from "@/types/docker";
 
-export function generateDockerCompose(intent: DockerIntent): string {
-    const compose: any = {
-        version: "3.8",
-        services: {},
-    };
-
-    intent.services.forEach((service) => {
-        const serviceConfig: any = {};
-
-        if (service.image) {
-            serviceConfig.image = service.image;
-        } else if (service.runtime) {
-            serviceConfig.build = {
-                context: ".",
-                dockerfile: `Dockerfile.${service.name}`,
-            };
-        }
-
-        if (service.ports && service.ports.length > 0) {
-            serviceConfig.ports = service.ports;
-        }
-
-        if (service.volumes && service.volumes.length > 0) {
-            serviceConfig.volumes = service.volumes;
-        }
-
-        if (service.env && Object.keys(service.env).length > 0) {
-            serviceConfig.environment = service.env;
-        }
-
-        if (service.depends_on && service.depends_on.length > 0) {
-            serviceConfig.depends_on = service.depends_on;
-        }
-
-        if (service.resources) {
-            serviceConfig.deploy = {
-                resources: {
-                    limits: {
-                        cpus: service.resources.cpu,
-                        memory: service.resources.memory,
-                    },
-                },
-            };
-        }
-
-        
-        if (intent.networks && intent.networks.length > 0) {
-            serviceConfig.networks = intent.networks.map((n) => n.name);
-        }
-
-        compose.services[service.name] = serviceConfig;
-    });
-
-    if (intent.networks && intent.networks.length > 0) {
-        compose.networks = {};
-        intent.networks.forEach((network) => {
-            compose.networks[network.name] = {
-                internal: network.internal,
-            };
-        });
-    }
-
-    
-    return JSON.stringify(compose, null, 2)
-        .replace(/"([^"]+)":/g, '$1:') 
-        .replace(/^\{/, 'services:') 
-        .replace(/\}$/, '') 
-        .trim();
-}
-
 
 export function generateDockerComposeYaml(intent: DockerIntent): string {
     let yaml = "version: '3.8'\n\nservices:\n";
@@ -81,7 +11,7 @@ export function generateDockerComposeYaml(intent: DockerIntent): string {
         } else if (service.runtime) {
             yaml += `    build:\n`;
             yaml += `      context: .\n`;
-            yaml += `      dockerfile: Dockerfile\n`;
+            yaml += `      dockerfile: Dockerfile.${service.name}\n`;
         }
 
         if (service.ports && service.ports.length > 0) {

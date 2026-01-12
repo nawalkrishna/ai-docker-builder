@@ -15,12 +15,16 @@ const GENERATE_RATE_LIMIT = {
 };
 
 export async function POST(req: NextRequest) {
+    if (!process.env.OPENAI_API_KEY) {
+        return NextResponse.json({ error: "OpenAI API key is not configured." }, { status: 500 });
+    }
+
     const openai = new OpenAI({
         apiKey: process.env.OPENAI_API_KEY,
     });
     const ip = req.headers.get("x-forwarded-for") || "unknown";
 
-    
+
     const rl = await rateLimiter.check(ip, GENERATE_RATE_LIMIT);
     if (!rl.success) {
         logger.warn("Rate limit exceeded", { ip, rl });
@@ -45,7 +49,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Invalid prompt. Max length 500 characters." }, { status: 400 });
         }
 
-        
+
         let intent = parseDeterministicIntent(prompt);
         let usedAI = false;
 
@@ -108,7 +112,7 @@ export async function POST(req: NextRequest) {
 
             const rawIntent = JSON.parse(content);
 
-            
+
             if (rawIntent.error === "UNRESOLVABLE_INTENT") {
                 logger.warn("AI signaled unresolvable intent", { ip, prompt });
                 return NextResponse.json({
@@ -130,7 +134,7 @@ export async function POST(req: NextRequest) {
             logger.info("Deterministic parsing successful.", { ip, prompt });
         }
 
-        
+
         const isMeaningfulIntent = intent.services &&
             intent.services.length > 0 &&
             intent.services.some(s => s.runtime || s.image);
@@ -142,7 +146,7 @@ export async function POST(req: NextRequest) {
             }, { status: 400 });
         }
 
-        
+
         const dockerfiles = intent.services
             .filter(s => s.runtime && !s.image)
             .map(s => ({
