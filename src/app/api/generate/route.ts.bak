@@ -1,0 +1,130 @@
+import { NextRequest, NextResponse } from "next/server";
+export const dynamic = "force-dynamic";
+import OpenAI from "openai";
+import { DockerIntentSchema } from "@/types/docker";
+import { generateDockerfile } from "@/generators/dockerfile";
+import { generateDockerComposeYaml } from "@/generators/docker-compose";
+import { validateDockerIntent } from "@/validators/security";
+
+const openai = new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
+});
+
+// Simple in-memory rate limiting for demonstration (Vercel serverless has limitations)
+// In a real production app, use Upstash/Redis.
+const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
+const MAX_REQUESTS = 5;
+const ipCache = new Map<string, { count: number; lastReset: number }>();
+
+function checkRateLimit(ip: string): boolean {
+    const now = Date.now();
+    const entry = ipCache.get(ip) || { count: 0, lastReset: now };
+
+    if (now - entry.lastReset > RATE_LIMIT_WINDOW) {
+        entry.count = 1;
+        entry.lastReset = now;
+    } else {
+        entry.count++;
+    }
+
+    ipCache.set(ip, entry);
+    return entry.count <= MAX_REQUESTS;
+}
+
+export async function POST(req: NextRequest) {
+    const ip = req.headers.get("x-forwarded-for") || "unknown";
+
+    if (!checkRateLimit(ip)) {
+        return NextResponse.json({ error: "Too many requests. Please wait a minute." }, { status: 429 });
+    }
+
+    try {
+        const { prompt } = await req.json();
+
+        if (!prompt || typeof prompt !== "string" || prompt.length > 500) {
+            return NextResponse.json({ error: "Invalid prompt. Max length 500 characters." }, { status: 400 });
+        }
+
+        const response = await openai.chat.completions.create({
+            model: "gpt-4-turbo-preview",
+            messages: [
+                {
+                    role: "system",
+                    content: `You are a Docker configuration assistant. 
+Convert the user's natural language request into a strict JSON object following the provided schema.
+
+Rules:
+1. services[].runtime must be one of: "nodejs", "python", "static".
+2. If the user specifies a specific image (e.g. "postgres:latest"), use services[].image instead of runtime.
+3. Be explicit with ports, volumes, and env variables.
+4. If the user mentions a database, ensure it has a volume.
+5. Identify logical networks (e.g., "frontend", "backend") and set internal: true if they are private.
+
+Schema Description:
+{
+  "services": [
+    {
+      "name": "string",
+      "runtime": "nodejs" | "python" | "static" (optional),
+      "image": "string" (optional),
+      "ports": ["string"],
+      "volumes": ["string"],
+      "env": {"key": "string"},
+      "depends_on": ["string"],
+      "resources": { "cpu": "string", "memory": "string" }
+    }
+  ],
+  "networks": [
+    { "name": "string", "internal": "boolean" }
+  ]
+}`,
+                },
+                {
+                    role: "user",
+                    content: prompt,
+                },
+            ],
+            response_format: { type: "json_object" },
+            temperature: 0.1, // Very low temperature for deterministic parsing
+        });
+
+        const rawIntent = JSON.parse(response.choices[0].message.content || "{}");
+
+        // Validate with Zod
+        const intentResult = DockerIntentSchema.safeParse(rawIntent);
+
+        if (!intentResult.success) {
+            console.error("AI Output Validation Failed:", intentResult.error);
+            return NextResponse.json({
+                error: "AI failed to generate a valid configuration intent. Please try a clearer prompt.",
+                details: intentResult.error.format()
+            }, { status: 422 });
+        }
+
+        const intent = intentResult.data;
+
+        // Deterministic Generation
+        const dockerfiles = intent.services
+            .filter(s => s.runtime && !s.image)
+            .map(s => ({
+                name: `Dockerfile.${s.name}`,
+                content: generateDockerfile(s)
+            }));
+
+        const dockerCompose = generateDockerComposeYaml(intent);
+        const warnings = validateDockerIntent(intent);
+
+        return NextResponse.json({
+            intent,
+            files: {
+                dockerfiles,
+                dockerCompose
+            },
+            warnings
+        });
+
+    } catch (error: any) {
+        console.error("Generate API Error:", error);
+        return NextResponse.json({ error: "Failed to process request. Check API configuration." }, { status: 500 });
+    }
+}
